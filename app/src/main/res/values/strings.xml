@@ -28,6 +28,7 @@
     <string name="setup_privacy_note">HMB Keyboard xử lý gõ phím hoàn toàn trên thiết bị, không thu thập nội dung bạn gõ.</string>
     <string name="setup_open_playground">Đi tới khu vực gõ thử</string>
     <string name="setup_settings_error">Không thể mở Cài đặt bàn phím trên thiết bị này.</string>
+    <string name="setup_version_format">Phiên bản %1$s</string>
 
     <!-- Playground Screen -->
     <string name="playground_title">Khu vực gõ thử</string>
@@ -38,7 +39,7 @@
     <string name="playground_samples_label">Cụm từ gợi ý kiểm tra Telex:</string>
     <string name="playground_preview_toggle_show">Xem bàn phím trực quan</string>
     <string name="playground_preview_toggle_hide">Ẩn bản xem trước</string>
-    <string name="playground_preview_caption">Giữ lâu để di chuyển con trỏ 2D • Vuốt trái Backspace để xóa nhiều chữ</string>
+    <string name="playground_preview_caption">Giữ lâu để di chuyển con trỏ 2D • Vuốt trái Backspace để tô chọn và xóa nhiều chữ</string>
     <string name="playground_active_ime_banner">HMB Keyboard đang là bàn phím mặc định — chạm ô nhập để mở bàn phím hệ thống.</string>
     <string name="playground_not_active_banner">Chưa chọn HMB Keyboard làm mặc định. Bạn vẫn có thể thử trực tiếp trên bàn phím xem trước bên dưới.</string>
 
@@ -93,6 +94,7 @@
     <string name="cd_voice_input">Nhập bằng giọng nói</string>
     <string name="cd_voice_stop">Dừng nghe</string>
     <string name="cd_switch_language">Chuyển ngôn ngữ</string>
+    <string name="cd_switch_keyboard">Chọn bàn phím</string>
     <string name="cd_open_settings">Mở cài đặt bàn phím</string>
     <string name="cd_hide_keyboard">Ẩn bàn phím</string>
     <string name="cd_shift">Chữ hoa</string>
@@ -110,11 +112,15 @@
     <string name="label_clipboard_empty">Chưa có nội dung nào trong bảng nhớ tạm</string>
     <string name="label_emoji_title">Emoji</string>
     <string name="label_listening">Đang nghe…</string>
+    <string name="label_listening_vi">Hãy nói tiếng Việt…</string>
+    <string name="label_listening_en">Speak English…</string>
     <string name="label_cursor_mode">Kéo để di chuyển con trỏ</string>
-    <string name="label_delete_words_format">Xóa %1$d từ</string>
     <string name="msg_mic_permission_needed">Cần cấp quyền Micro để nhập liệu bằng giọng nói.</string>
     <string name="msg_voice_unavailable">Thiết bị chưa hỗ trợ nhận diện giọng nói.</string>
     <string name="msg_voice_error">Không nhận được giọng nói, vui lòng thử lại.</string>
+    <string name="msg_voice_lang_missing">Đang chuyển sang hộp thoại giọng nói hệ thống…</string>
+    <string name="msg_voice_network_error">Cần kết nối mạng để nhận diện giọng nói.</string>
+    <string name="msg_voice_audio_error">Không thể thu âm từ micro.</string>
     <string name="emoji_cat_smileys">Cảm xúc</string>
     <string name="emoji_cat_gestures">Cử chỉ</string>
     <string name="emoji_cat_hearts">Biểu tượng</string>

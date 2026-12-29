@@ -6,9 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,7 +58,7 @@ import com.example.ui.theme.LocalKeyboardColors
 
 /**
  * Hàng duy nhất phía trên hàng phím số (48.dp):
- * - Mép trái: nút mở rộng nhanh các nút [Cài đặt, Undo, Redo, Clipboard, Emoji] ngay TRONG hàng này
+ * - Mép trái: nút mở rộng nhanh các nút [Cài đặt, Undo, Redo, Clipboard, Emoji, Chọn bàn phím] ngay TRONG hàng này
  * - Giữa: các từ gợi ý tiếng Việt / tiếng Anh (khi đang thu gọn) hoặc trạng thái lắng nghe giọng nói
  * - Mép phải: nút Micro chuyển giọng nói thành văn bản giống Gboard
  */
@@ -68,6 +73,7 @@ fun KeyboardTopBar(
     onRedo: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenEmoji: () -> Unit,
+    onSwitchKeyboard: () -> Unit = {},
     onSuggestionClick: (String) -> Unit,
     onVoiceClick: () -> Unit,
 ) {
@@ -121,79 +127,95 @@ fun KeyboardTopBar(
             label = "topbar_center_content",
         ) { mode ->
             when (mode) {
-                0 -> Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("ime_settings_button"),
+                0 -> BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .widthIn(min = maxWidth),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.cd_open_settings),
-                            tint = kbColors.keyContent,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("ime_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.cd_open_settings),
+                                tint = kbColors.keyContent,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
 
-                    IconButton(
-                        onClick = onUndo,
-                        enabled = uiState.canUndo,
-                        modifier = Modifier.testTag("ime_undo_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                            contentDescription = stringResource(R.string.cd_undo),
-                            tint = if (uiState.canUndo) kbColors.keyContent else kbColors.keySecondaryContent.copy(alpha = 0.35f),
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = uiState.canUndo,
+                            modifier = Modifier.testTag("ime_undo_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = stringResource(R.string.cd_undo),
+                                tint = if (uiState.canUndo) kbColors.keyContent else kbColors.keySecondaryContent.copy(alpha = 0.35f),
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
 
-                    IconButton(
-                        onClick = onRedo,
-                        enabled = uiState.canRedo,
-                        modifier = Modifier.testTag("ime_redo_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Redo,
-                            contentDescription = stringResource(R.string.cd_redo),
-                            tint = if (uiState.canRedo) kbColors.keyContent else kbColors.keySecondaryContent.copy(alpha = 0.35f),
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = uiState.canRedo,
+                            modifier = Modifier.testTag("ime_redo_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Redo,
+                                contentDescription = stringResource(R.string.cd_redo),
+                                tint = if (uiState.canRedo) kbColors.keyContent else kbColors.keySecondaryContent.copy(alpha = 0.35f),
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
 
-                    IconButton(
-                        onClick = onOpenClipboard,
-                        modifier = Modifier.testTag("ime_clipboard_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentPaste,
-                            contentDescription = stringResource(R.string.cd_clipboard),
-                            tint = if (uiState.activePanel == KeyboardPanel.CLIPBOARD) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                kbColors.keyContent
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        IconButton(
+                            onClick = onOpenClipboard,
+                            modifier = Modifier.testTag("ime_clipboard_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = stringResource(R.string.cd_clipboard),
+                                tint = if (uiState.activePanel == KeyboardPanel.CLIPBOARD) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    kbColors.keyContent
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
 
-                    IconButton(
-                        onClick = onOpenEmoji,
-                        modifier = Modifier.testTag("ime_emoji_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SentimentSatisfied,
-                            contentDescription = stringResource(R.string.cd_emoji),
-                            tint = if (uiState.activePanel == KeyboardPanel.EMOJI) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                kbColors.keyContent
-                            },
-                            modifier = Modifier.size(21.dp),
-                        )
+                        IconButton(
+                            onClick = onOpenEmoji,
+                            modifier = Modifier.testTag("ime_emoji_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SentimentSatisfied,
+                                contentDescription = stringResource(R.string.cd_emoji),
+                                tint = if (uiState.activePanel == KeyboardPanel.EMOJI) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    kbColors.keyContent
+                                },
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onSwitchKeyboard,
+                            modifier = Modifier.testTag("ime_switch_keyboard_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = stringResource(R.string.cd_switch_keyboard),
+                                tint = kbColors.keyContent,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
                     }
                 }
 

@@ -79,3 +79,14 @@ fun VKeyTheme(
         )
     }
 }
+
+object ThemeModeHolder {
+    @Composable
+    fun isDark(themeMode: ThemeMode): Boolean {
+        return when (themeMode) {
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+    }
+}

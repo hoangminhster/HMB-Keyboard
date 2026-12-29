@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,13 +55,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ime.CursorDirection
+import com.example.ime.CursorPreviewState
 import com.example.ime.KeyboardController
 import com.example.ime.KeyboardSettings
 import com.example.ime.TelexEngine
 import com.example.ime.TextOutputBridge
 import com.example.ime.VKeyKeyboardView
+import com.example.ime.VoiceCaptureActivity
 import com.example.ime.VoiceInputHelper
+import com.example.ime.VoiceResultBus
 import com.example.util.ImeActivationStatus
+import com.example.util.ImeStatusHelper
 
 @Composable
 fun PlaygroundScreen(
@@ -85,7 +91,7 @@ fun PlaygroundScreen(
 
             override fun replaceBeforeCursor(deleteCount: Int, newText: String) {
                 val text = fieldValue.text
-                val cursor = fieldValue.selection.end.coerceIn(0, text.length)
+                val cursor = fieldValue.selection.max.coerceIn(0, text.length)
                 val deleteStart = (cursor - deleteCount).coerceAtLeast(0)
                 val updated = text.substring(0, deleteStart) + newText + text.substring(cursor)
                 val nextCursor = deleteStart + newText.length
@@ -133,11 +139,29 @@ fun PlaygroundScreen(
                 fieldValue = TextFieldValue(updated, TextRange(nextCursor))
             }
 
-            override fun moveCursor(direction: CursorDirection) {
+            override fun getCursorPreview(direction: CursorDirection?): CursorPreviewState {
                 val text = fieldValue.text
                 val current = fieldValue.selection.end.coerceIn(0, text.length)
-                val next = compute2DCursorPosition(text, current, direction)
+                return KeyboardController.buildCursorPreview(text, current, direction)
+            }
+
+            override fun moveCursor(direction: CursorDirection): CursorPreviewState {
+                val text = fieldValue.text
+                val current = fieldValue.selection.end.coerceIn(0, text.length)
+                val next = KeyboardController.compute2DCursorOffset(text, current, direction)
                 fieldValue = fieldValue.copy(selection = TextRange(next))
+                return KeyboardController.buildCursorPreview(text, next, direction)
+            }
+
+            override fun getSelectionEnd(): Int {
+                return fieldValue.selection.max.coerceIn(0, fieldValue.text.length)
+            }
+
+            override fun setSelectionRange(start: Int, end: Int) {
+                val len = fieldValue.text.length
+                fieldValue = fieldValue.copy(
+                    selection = TextRange(start.coerceIn(0, len), end.coerceIn(0, len)),
+                )
             }
         }
     }
@@ -152,19 +176,58 @@ fun PlaygroundScreen(
     val micDeniedMsg = stringResource(R.string.msg_mic_permission_needed)
     val voiceUnavailableMsg = stringResource(R.string.msg_voice_unavailable)
     val voiceErrorMsg = stringResource(R.string.msg_voice_error)
+    val voiceNetworkMsg = stringResource(R.string.msg_voice_network_error)
+    val voiceAudioMsg = stringResource(R.string.msg_voice_audio_error)
+    val voiceLangFallbackMsg = stringResource(R.string.msg_voice_lang_missing)
+
+    var awaitingVoiceFallback by remember { mutableStateOf(false) }
+
+    LaunchedEffect(awaitingVoiceFallback) {
+        if (!awaitingVoiceFallback) return@LaunchedEffect
+        VoiceResultBus.results.collect { spoken ->
+            if (awaitingVoiceFallback) {
+                awaitingVoiceFallback = false
+                previewController.onInsertRawText(spoken, appendSpaceIfWord = true)
+            }
+        }
+    }
+    LaunchedEffect(awaitingVoiceFallback) {
+        if (!awaitingVoiceFallback) return@LaunchedEffect
+        VoiceResultBus.errors.collect { err ->
+            if (awaitingVoiceFallback) {
+                awaitingVoiceFallback = false
+                previewController.onSetStatusBanner(err)
+            }
+        }
+    }
 
     val voiceHelper = remember {
         VoiceInputHelper(
             context = context,
             onStateChanged = previewController::onSetListening,
+            onPartialText = { partial -> previewController.onSetStatusBanner(partial) },
             onResultText = { spoken -> previewController.onInsertRawText(spoken, appendSpaceIfWord = true) },
             onErrorMessage = { error ->
                 val message = when (error) {
                     VoiceInputHelper.VoiceError.PERMISSION_DENIED -> micDeniedMsg
                     VoiceInputHelper.VoiceError.UNAVAILABLE -> voiceUnavailableMsg
-                    VoiceInputHelper.VoiceError.RECOGNITION_FAILED -> voiceErrorMsg
+                    VoiceInputHelper.VoiceError.NETWORK -> voiceNetworkMsg
+                    VoiceInputHelper.VoiceError.AUDIO -> voiceAudioMsg
+                    VoiceInputHelper.VoiceError.NO_MATCH -> voiceErrorMsg
+                    VoiceInputHelper.VoiceError.LANGUAGE_FALLBACK -> voiceLangFallbackMsg
                 }
                 previewController.onSetStatusBanner(message)
+            },
+            onFallbackToSystemDialog = { localeTag ->
+                awaitingVoiceFallback = true
+                val intent = Intent(context, VoiceCaptureActivity::class.java).apply {
+                    putExtra(VoiceCaptureActivity.EXTRA_LANGUAGE_TAG, localeTag)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(intent) }.onFailure {
+                    awaitingVoiceFallback = false
+                    previewController.onSetStatusBanner(voiceUnavailableMsg)
+                }
             },
         )
     }
@@ -266,6 +329,7 @@ fun PlaygroundScreen(
                     }
                 }
 
+                val isCursorDragging = previewUiState.cursorPreview != null
                 OutlinedTextField(
                     value = fieldValue,
                     onValueChange = { updated ->
@@ -273,7 +337,15 @@ fun PlaygroundScreen(
                         val cursor = updated.selection.end.coerceIn(0, updated.text.length)
                         previewController.syncTrackedTextFromExternal(updated.text.substring(0, cursor))
                     },
-                    label = { Text(stringResource(R.string.playground_input_label)) },
+                    label = {
+                        Text(
+                            if (isCursorDragging) {
+                                stringResource(R.string.label_cursor_mode)
+                            } else {
+                                stringResource(R.string.playground_input_label)
+                            },
+                        )
+                    },
                     placeholder = { Text(stringResource(R.string.playground_input_placeholder)) },
                     trailingIcon = {
                         if (fieldValue.text.isNotEmpty()) {
@@ -290,6 +362,16 @@ fun PlaygroundScreen(
                                 )
                             }
                         }
+                    },
+                    colors = if (isCursorDragging) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.primary,
+                            focusedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
                     },
                     shape = RoundedCornerShape(16.dp),
                     minLines = 3,
@@ -382,8 +464,11 @@ fun PlaygroundScreen(
                     onChar = previewController::onKeyChar,
                     onInsertRawText = { previewController.onInsertRawText(it) },
                     onBackspace = previewController::onBackspace,
+                    onPreviewDeleteWords = previewController::onPreviewDeleteWords,
                     onDeleteWords = previewController::onDeleteWords,
+                    onCursorModeStart = previewController::onCursorModeStart,
                     onMoveCursor = previewController::onMoveCursor,
+                    onCursorModeEnd = previewController::onCursorModeEnd,
                     onSpace = previewController::onSpace,
                     onEnter = previewController::onEnter,
                     onShift = previewController::onShift,
@@ -401,43 +486,9 @@ fun PlaygroundScreen(
                         }
                     },
                     onOpenSettings = onOpenSettingsTab,
+                    onSwitchKeyboard = { ImeStatusHelper.showInputMethodPicker(context) },
                 )
             }
-        }
-    }
-}
-
-private fun compute2DCursorPosition(
-    text: String,
-    currentPos: Int,
-    direction: CursorDirection,
-): Int {
-    if (text.isEmpty()) return 0
-    return when (direction) {
-        CursorDirection.LEFT -> (currentPos - 1).coerceAtLeast(0)
-        CursorDirection.RIGHT -> (currentPos + 1).coerceAtMost(text.length)
-        CursorDirection.UP -> {
-            val lineStart = text.lastIndexOf('\n', startIndex = (currentPos - 1).coerceAtLeast(0))
-                .let { if (it < 0) 0 else it + 1 }
-            if (lineStart == 0) return 0
-            val column = currentPos - lineStart
-            val prevLineEnd = lineStart - 1
-            val prevLineStart = text.lastIndexOf('\n', startIndex = (prevLineEnd - 1).coerceAtLeast(0))
-                .let { if (it < 0) 0 else it + 1 }
-            val prevLineLen = prevLineEnd - prevLineStart
-            (prevLineStart + column.coerceAtMost(prevLineLen)).coerceIn(0, text.length)
-        }
-        CursorDirection.DOWN -> {
-            val lineStart = text.lastIndexOf('\n', startIndex = (currentPos - 1).coerceAtLeast(0))
-                .let { if (it < 0) 0 else it + 1 }
-            val column = currentPos - lineStart
-            val lineEnd = text.indexOf('\n', startIndex = currentPos)
-            if (lineEnd < 0) return text.length
-            val nextLineStart = lineEnd + 1
-            val nextLineEnd = text.indexOf('\n', startIndex = nextLineStart)
-                .let { if (it < 0) text.length else it }
-            val nextLineLen = nextLineEnd - nextLineStart
-            (nextLineStart + column.coerceAtMost(nextLineLen)).coerceIn(0, text.length)
         }
     }
 }

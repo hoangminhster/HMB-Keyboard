@@ -2,11 +2,9 @@ package com.example.ime
 
 import android.view.HapticFeedbackConstants
 import android.view.inputmethod.EditorInfo
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,19 +29,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -107,11 +105,15 @@ fun VKeyKeyboardView(
     settings: KeyboardSettings,
     imeAction: Int = EditorInfo.IME_ACTION_NONE,
     applyNavigationBarInsets: Boolean = true,
+    systemBottomInset: Dp = 0.dp,
     onChar: (String) -> Unit,
     onInsertRawText: (String) -> Unit = onChar,
     onBackspace: () -> Unit,
+    onPreviewDeleteWords: (Int) -> Unit = {},
     onDeleteWords: (Int) -> Unit = { repeat(it) { onBackspace() } },
+    onCursorModeStart: () -> Unit = {},
     onMoveCursor: (CursorDirection) -> Unit = {},
+    onCursorModeEnd: () -> Unit = {},
     onSpace: () -> Unit,
     onEnter: () -> Unit,
     onShift: () -> Unit,
@@ -123,6 +125,7 @@ fun VKeyKeyboardView(
     onSuggestionClick: (String) -> Unit = {},
     onVoiceClick: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    onSwitchKeyboard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val kbColors = LocalKeyboardColors.current
@@ -150,7 +153,10 @@ fun VKeyKeyboardView(
         }
     }
 
+    val currentOnCursorModeStart by rememberUpdatedState(onCursorModeStart)
     val currentOnMoveCursor by rememberUpdatedState(onMoveCursor)
+    val currentOnCursorModeEnd by rememberUpdatedState(onCursorModeEnd)
+    val currentOnPreviewDeleteWords by rememberUpdatedState(onPreviewDeleteWords)
 
     val scale = settings.keyboardSizeScale.coerceIn(0.82f, 1.25f)
     val numberRowHeight = (38f * scale).dp
@@ -174,7 +180,6 @@ fun VKeyKeyboardView(
         .onGloballyPositioned { coords ->
             rootBounds = coords.boundsInRoot()
         }
-        .let { if (applyNavigationBarInsets) it.windowInsetsPadding(WindowInsets.navigationBars) else it }
 
     Box(modifier = containerModifier) {
         Column(
@@ -223,6 +228,11 @@ fun VKeyKeyboardView(
                     }
                     onPanelChange(next)
                     if (next != KeyboardPanel.KEYS) toolsExpanded = false
+                },
+                onSwitchKeyboard = {
+                    triggerHaptic.value()
+                    toolsExpanded = false
+                    onSwitchKeyboard()
                 },
                 onSuggestionClick = { word ->
                     triggerHaptic.value()
@@ -292,6 +302,7 @@ fun VKeyKeyboardView(
                                         active2D = true
                                         cursorModeActive = true
                                         activePopup = null
+                                        currentOnCursorModeStart()
                                         triggerStrongHaptic.value()
                                     }
                                 }
@@ -346,14 +357,20 @@ fun VKeyKeyboardView(
                                 holdJob.cancel()
                                 if (active2D) {
                                     cursorModeActive = false
+                                    currentOnCursorModeEnd()
                                 }
                             }
                         },
                 ) {
+                    val gridAlpha by animateFloatAsState(
+                        targetValue = if (cursorModeActive) 0.18f else 1f,
+                        animationSpec = tween(durationMillis = 120),
+                        label = "cursor_grid_alpha",
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (cursorModeActive) 0.25f else 1f)
+                            .alpha(gridAlpha)
                             .padding(top = 6.dp),
                     ) {
                         if (settings.showNumberRow && uiState.page == KeyboardPage.LETTERS) {
@@ -421,6 +438,7 @@ fun VKeyKeyboardView(
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
                                         swipeDeleteWords = count
+                                        currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
                                     }
                                 },
@@ -429,6 +447,8 @@ fun VKeyKeyboardView(
                                     if (count > 0) {
                                         triggerHaptic.value()
                                         onDeleteWords(count)
+                                    } else {
+                                        currentOnPreviewDeleteWords(0)
                                     }
                                 },
                             )
@@ -461,6 +481,7 @@ fun VKeyKeyboardView(
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
                                         swipeDeleteWords = count
+                                        currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
                                     }
                                 },
@@ -469,6 +490,8 @@ fun VKeyKeyboardView(
                                     if (count > 0) {
                                         triggerHaptic.value()
                                         onDeleteWords(count)
+                                    } else {
+                                        currentOnPreviewDeleteWords(0)
                                     }
                                 },
                             )
@@ -501,6 +524,7 @@ fun VKeyKeyboardView(
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
                                         swipeDeleteWords = count
+                                        currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
                                     }
                                 },
@@ -509,6 +533,8 @@ fun VKeyKeyboardView(
                                     if (count > 0) {
                                         triggerHaptic.value()
                                         onDeleteWords(count)
+                                    } else {
+                                        currentOnPreviewDeleteWords(0)
                                     }
                                 },
                             )
@@ -557,63 +583,24 @@ fun VKeyKeyboardView(
                             },
                         )
                     }
-
-                    // Floating 2D Cursor trackpad indicator
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = cursorModeActive,
-                        enter = fadeIn(tween(120)),
-                        exit = fadeOut(tween(120)),
-                        modifier = Modifier.align(Alignment.Center),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = kbColors.accentKeyBackground,
-                            shadowElevation = 6.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.OpenWith,
-                                    contentDescription = null,
-                                    tint = kbColors.accentKeyContent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.label_cursor_mode),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = kbColors.accentKeyContent,
-                                )
-                            }
-                        }
-                    }
-
-                    // Floating Backspace multi-word swipe delete badge
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = swipeDeleteWords > 0,
-                        enter = fadeIn(tween(80)),
-                        exit = fadeOut(tween(80)),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 6.dp),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = kbColors.dangerHighlight,
-                            shadowElevation = 4.dp,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.label_delete_words_format, swipeDeleteWords),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
                 }
+            }
+
+            // Explicit bottom spacer above Android's translucent IME navigation bar (chevron + globe)
+            if (systemBottomInset > 0.dp) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(systemBottomInset + 4.dp)
+                        .background(kbColors.background),
+                )
+            } else if (applyNavigationBarInsets) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .background(kbColors.background),
+                )
             }
         }
 
@@ -911,6 +898,11 @@ private fun BottomActionRow(
     } else {
         stringResource(R.string.label_space_en)
     }
+    val nextSpaceLabel = if (uiState.language == KeyboardLanguage.VIETNAMESE) {
+        stringResource(R.string.label_space_en)
+    } else {
+        stringResource(R.string.label_space_vi)
+    }
 
     val enterIcon: ImageVector = when (imeAction) {
         EditorInfo.IME_ACTION_SEARCH -> Icons.Rounded.Search
@@ -983,6 +975,7 @@ private fun BottomActionRow(
 
         SwipeableSpaceKey(
             label = spaceLabel,
+            nextLabel = nextSpaceLabel,
             showBorder = settings.showKeyBorders,
             height = height,
             suppressActions = suppressActions,
@@ -1048,6 +1041,7 @@ private fun BottomActionRow(
 @Composable
 private fun SwipeableSpaceKey(
     label: String,
+    nextLabel: String,
     showBorder: Boolean,
     height: Dp,
     suppressActions: Boolean,
@@ -1057,25 +1051,55 @@ private fun SwipeableSpaceKey(
 ) {
     val kbColors = LocalKeyboardColors.current
     val density = LocalDensity.current
-    val swipeThresholdPx = with(density) { 32.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val swipeThresholdPx = with(density) { 24.dp.toPx() }
+    val consumeSlopPx = with(density) { 6.dp.toPx() }
+    val maxOffsetPx = with(density) { 28.dp.toPx() }
     val spaceDesc = stringResource(R.string.cd_space)
 
     var isPressed by remember { mutableStateOf(false) }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var rawDragPx by remember { mutableFloatStateOf(0f) }
+    var switchedFlash by remember { mutableStateOf(false) }
+    var switchedInCurrentGesture by remember { mutableStateOf(false) }
+
+    val targetOffsetPx = if (isDragging) {
+        (rawDragPx * 0.5f).coerceIn(-maxOffsetPx, maxOffsetPx)
+    } else {
+        0f
+    }
+    val animatedOffsetPx by animateFloatAsState(
+        targetValue = targetOffsetPx,
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 140),
+        label = "space_drag_offset",
+    )
 
     val currentOnSpace by rememberUpdatedState(onSpace)
     val currentOnSwipe by rememberUpdatedState(onSwipeLanguage)
     val currentSuppress by rememberUpdatedState(suppressActions)
 
+    val dragProgress = (abs(rawDragPx) / swipeThresholdPx).coerceIn(0f, 1f)
+    val showNextPreview = isDragging && dragProgress > 0.35f && !switchedInCurrentGesture
+
     val bgColor by animateColorAsState(
         targetValue = when {
+            switchedFlash -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
             isPressed -> kbColors.keyPressed
             showBorder -> kbColors.keyBackground
             else -> kbColors.keyBackground.copy(alpha = 0.65f)
         },
-        animationSpec = tween(durationMillis = 70),
+        animationSpec = tween(durationMillis = if (switchedFlash) 90 else 160),
         label = "space_bg",
     )
+
+    val leftChevronAlpha = when {
+        isDragging && rawDragPx < -consumeSlopPx -> (0.35f + dragProgress * 0.65f).coerceAtMost(1f)
+        else -> 0.32f
+    }
+    val rightChevronAlpha = when {
+        isDragging && rawDragPx > consumeSlopPx -> (0.35f + dragProgress * 0.65f).coerceAtMost(1f)
+        else -> 0.32f
+    }
 
     Box(
         modifier = modifier
@@ -1095,10 +1119,12 @@ private fun SwipeableSpaceKey(
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .semantics { contentDescription = spaceDesc }
-            .pointerInput(swipeThresholdPx) {
+            .pointerInput(swipeThresholdPx, consumeSlopPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
+                    isDragging = false
+                    switchedInCurrentGesture = false
                     var totalDragX = 0f
                     var switched = false
                     var lastX = down.position.x
@@ -1109,23 +1135,43 @@ private fun SwipeableSpaceKey(
                         if (!change.pressed) break
                         if (currentSuppress) {
                             switched = true
+                            switchedInCurrentGesture = true
+                            isDragging = false
+                            rawDragPx = 0f
                             continue
                         }
                         val dx = change.position.x - lastX
                         lastX = change.position.x
                         totalDragX += dx
-                        dragOffsetPx = (totalDragX * 0.25f).coerceIn(-18f, 18f)
-                        if (!switched && abs(totalDragX) >= swipeThresholdPx) {
-                            switched = true
-                            change.consume()
-                            currentOnSwipe()
-                        } else if (abs(totalDragX) > 10f) {
+
+                        if (!switched) {
+                            rawDragPx = totalDragX
+                            if (abs(totalDragX) > consumeSlopPx) {
+                                isDragging = true
+                                change.consume()
+                            }
+                            if (abs(totalDragX) >= swipeThresholdPx) {
+                                switched = true
+                                switchedInCurrentGesture = true
+                                isDragging = false
+                                rawDragPx = 0f
+                                change.consume()
+                                currentOnSwipe()
+                                switchedFlash = true
+                                scope.launch {
+                                    delay(220L)
+                                    switchedFlash = false
+                                }
+                            }
+                        } else {
                             change.consume()
                         }
                     }
 
                     isPressed = false
-                    dragOffsetPx = 0f
+                    isDragging = false
+                    rawDragPx = 0f
+                    switchedInCurrentGesture = false
                     if (!switched && !currentSuppress) {
                         currentOnSpace()
                     }
@@ -1134,12 +1180,47 @@ private fun SwipeableSpaceKey(
             .testTag("ime_space_key"),
         contentAlignment = Alignment.Center,
     ) {
+        Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = if (isDragging && rawDragPx < -consumeSlopPx) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                kbColors.keySecondaryContent
+            },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+                .size(14.dp)
+                .alpha(leftChevronAlpha),
+        )
+
         Text(
-            text = label,
+            text = if (showNextPreview) nextLabel else label,
             style = MaterialTheme.typography.labelMedium,
-            color = kbColors.keySecondaryContent,
+            fontWeight = if (switchedFlash || showNextPreview) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (switchedFlash || showNextPreview) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                kbColors.keySecondaryContent
+            },
             maxLines = 1,
-            modifier = Modifier.offset { IntOffset(dragOffsetPx.roundToInt(), 0) },
+            modifier = Modifier.offset { IntOffset(animatedOffsetPx.roundToInt(), 0) },
+        )
+
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = if (isDragging && rawDragPx > consumeSlopPx) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                kbColors.keySecondaryContent
+            },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp)
+                .size(14.dp)
+                .alpha(rightChevronAlpha),
         )
     }
 }
@@ -1148,7 +1229,7 @@ private fun SwipeableSpaceKey(
  * Phím Backspace kiểu Gboard:
  * - Chạm nhanh: xóa 1 ký tự
  * - Ấn giữ không kéo: tự động xóa lặp lại
- * - Kéo vuốt sang trái: chọn xóa nhiều từ (hiển thị badge "Xóa N từ"), thả tay để xóa một lượt (có thể Undo)
+ * - Kéo vuốt sang trái: tô chọn trực tiếp các từ sẽ xóa ngay trong ô nhập, thả tay để xóa một lượt (có thể Undo)
  */
 @Composable
 private fun SwipeBackspaceKey(
@@ -1234,7 +1315,6 @@ private fun SwipeBackspaceKey(
                     repeatJob.cancel()
                     isPressed = false
                     isSwipeDeleting = false
-                    currentOnCountChanged(0)
 
                     if (draggingLeft) {
                         currentOnCommit(wordCount)

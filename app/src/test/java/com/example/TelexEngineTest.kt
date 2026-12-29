@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ime.CursorDirection
 import com.example.ime.KeyboardController
 import com.example.ime.KeyboardLanguage
 import com.example.ime.KeyboardSettings
@@ -258,4 +259,111 @@ class TelexEngineTest {
         assertFalse(defaults.showLangKeyLeftOfSpace)
         assertFalse(defaults.showApostropheRightOfSpace)
     }
+
+    @Test
+    fun cursorClamping_2DStaysStrictlyWithinTextBounds() {
+        // Empty text
+        assertEquals(0, KeyboardController.compute2DCursorOffset("", 0, CursorDirection.LEFT))
+        assertEquals(0, KeyboardController.compute2DCursorOffset("", 0, CursorDirection.RIGHT))
+        assertEquals(0, KeyboardController.compute2DCursorOffset("", 0, CursorDirection.UP))
+        assertEquals(0, KeyboardController.compute2DCursorOffset("", 0, CursorDirection.DOWN))
+
+        val multiline = "Xin chào\nHi\nHMB Keyboard"
+        // Start of first line stays clamped on LEFT and UP
+        assertEquals(0, KeyboardController.compute2DCursorOffset(multiline, 0, CursorDirection.LEFT))
+        assertEquals(0, KeyboardController.compute2DCursorOffset(multiline, 0, CursorDirection.UP))
+        // Mid first line stays in place on UP instead of escaping field
+        assertEquals(4, KeyboardController.compute2DCursorOffset(multiline, 4, CursorDirection.UP))
+
+        // End of last line stays clamped on RIGHT and DOWN
+        val end = multiline.length
+        assertEquals(end, KeyboardController.compute2DCursorOffset(multiline, end, CursorDirection.RIGHT))
+        assertEquals(end, KeyboardController.compute2DCursorOffset(multiline, end, CursorDirection.DOWN))
+        // Mid last line stays in place on DOWN instead of escaping field
+        val midLast = multiline.lastIndexOf('K')
+        assertEquals(midLast, KeyboardController.compute2DCursorOffset(multiline, midLast, CursorDirection.DOWN))
+
+        // Moving DOWN from col 6 on line 1 ("Xin chào") clamps to end of shorter line 2 ("Hi")
+        val downToShort = KeyboardController.compute2DCursorOffset(multiline, 6, CursorDirection.DOWN)
+        assertEquals(multiline.indexOf("\nHMB"), downToShort)
+
+        // Moving DOWN from line 2 ("Hi", pos 10 = col 1) goes to line 3 col 1 ('M')
+        val posHi = multiline.indexOf("i\n")
+        val downToThird = KeyboardController.compute2DCursorOffset(multiline, posHi, CursorDirection.DOWN)
+        assertEquals('M', multiline[downToThird])
+
+        // Moving UP from line 3 col 1 ('M') goes back to line 2 col 1 ('i')
+        val upToSecond = KeyboardController.compute2DCursorOffset(multiline, downToThird, CursorDirection.UP)
+        assertEquals('i', multiline[upToSecond])
+    }
+
+    @Test
+    fun cursorPreview_splitsTextAroundCaret() {
+        val sample = "Dòng 1\nDòng 2"
+        val caret = sample.indexOf("2")
+        val preview = KeyboardController.buildCursorPreview(sample, caret, CursorDirection.RIGHT, windowChars = 20)
+        assertEquals("Dòng 1↵Dòng ", preview.textBefore)
+        assertEquals("2", preview.textAfter)
+        assertEquals(caret, preview.cursorPos)
+        assertEquals(sample.length, preview.totalLength)
+        assertEquals(CursorDirection.RIGHT, preview.lastDirection)
+    }
+
+    @Test
+    fun controller_swipeDelete_highlightsRangeAndCancels() {
+        var buffer = "Xin chào Việt Nam"
+        var selStart = buffer.length
+        var selEnd = buffer.length
+        val bridge = object : TextOutputBridge {
+            override fun getTextBeforeCursor(maxChars: Int): String = buffer.substring(0, selEnd)
+            override fun replaceBeforeCursor(deleteCount: Int, newText: String) {
+                val start = (selEnd - deleteCount).coerceAtLeast(0)
+                buffer = buffer.substring(0, start) + newText + buffer.substring(selEnd)
+                selStart = start + newText.length
+                selEnd = selStart
+            }
+            override fun commitText(text: String) { buffer += text; selStart = buffer.length; selEnd = selStart }
+            override fun deleteBackward() { if (buffer.isNotEmpty()) buffer = buffer.dropLast(1) }
+            override fun performEnter() { buffer += "\n" }
+            override fun replaceEntireSessionText(previousText: String, targetText: String) {
+                buffer = targetText
+                selStart = buffer.length
+                selEnd = selStart
+            }
+            override fun getSelectionEnd(): Int = selEnd
+            override fun setSelectionRange(start: Int, end: Int) {
+                selStart = start
+                selEnd = end
+            }
+        }
+
+        val controller = KeyboardController(
+            bridge = bridge,
+            settingsProvider = { KeyboardSettings() },
+        )
+        controller.syncWithEditorStart(KeyboardLanguage.VIETNAMESE)
+
+        controller.onPreviewDeleteWords(1)
+        assertEquals("Nam", buffer.substring(selStart, selEnd))
+        assertTrue(controller.isSwipeDeleting)
+
+        controller.onPreviewDeleteWords(2)
+        assertEquals("Việt Nam", buffer.substring(selStart, selEnd))
+
+        // Slide back right to cancel -> restores collapsed caret without deleting
+        controller.onPreviewDeleteWords(0)
+        assertEquals(buffer.length, selStart)
+        assertEquals(buffer.length, selEnd)
+        assertFalse(controller.isSwipeDeleting)
+        assertEquals("Xin chào Việt Nam", buffer)
+
+        // Highlight 2 words and release -> deletes highlighted range
+        controller.onPreviewDeleteWords(2)
+        assertEquals("Việt Nam", buffer.substring(selStart, selEnd))
+        controller.onDeleteWords(2)
+        assertEquals("Xin chào ", buffer)
+        assertEquals(buffer.length, selStart)
+        assertFalse(controller.isSwipeDeleting)
+    }
 }
+
