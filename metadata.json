@@ -1,0 +1,6 @@
+{
+  "name": "HMB Keyboard",
+  "description": "Bàn phím Android tiếng Việt (Telex) và tiếng Anh tối giản theo phong cách Material 3, hỗ trợ sáng/tối, gợi ý từ, giọng nói và Undo/Redo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

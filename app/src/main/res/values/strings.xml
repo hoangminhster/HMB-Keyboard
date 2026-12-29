@@ -1,0 +1,122 @@
+<resources>
+    <string name="app_name">HMB Keyboard</string>
+    <string name="ime_service_name">HMB Keyboard</string>
+    <string name="subtype_vi_telex">Tiếng Việt (Telex)</string>
+    <string name="subtype_en_us">English (US)</string>
+
+    <!-- Navigation -->
+    <string name="nav_setup">Cài đặt</string>
+    <string name="nav_playground">Gõ thử</string>
+    <string name="nav_settings">Tùy chỉnh</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_hero_title">HMB Keyboard</string>
+    <string name="setup_hero_subtitle">Gõ tiếng Việt Telex mượt mà, tối giản như Gboard và bảo mật trên thiết bị.</string>
+    <string name="setup_status_ready">Sẵn sàng sử dụng</string>
+    <string name="setup_progress_format">%1$d / 2 bước hoàn tất</string>
+
+    <string name="setup_step_1_title">Bước 1: Bật HMB Keyboard</string>
+    <string name="setup_step_1_desc">Mở Cài đặt bàn phím hệ thống và gạt bật công tắc HMB Keyboard.</string>
+    <string name="setup_step_1_action">Mở Cài đặt bàn phím</string>
+    <string name="setup_step_1_done">Đã bật</string>
+
+    <string name="setup_step_2_title">Bước 2: Chọn làm bàn phím mặc định</string>
+    <string name="setup_step_2_desc">Chuyển phương thức nhập hiện tại sang HMB Keyboard để bắt đầu gõ.</string>
+    <string name="setup_step_2_action">Chọn HMB Keyboard</string>
+    <string name="setup_step_2_done">Đang dùng</string>
+
+    <string name="setup_privacy_note">HMB Keyboard xử lý gõ phím hoàn toàn trên thiết bị, không thu thập nội dung bạn gõ.</string>
+    <string name="setup_open_playground">Đi tới khu vực gõ thử</string>
+    <string name="setup_settings_error">Không thể mở Cài đặt bàn phím trên thiết bị này.</string>
+
+    <!-- Playground Screen -->
+    <string name="playground_title">Khu vực gõ thử</string>
+    <string name="playground_subtitle">Chạm vào ô bên dưới để thử HMB Keyboard thật hoặc dùng bản xem trước tương tác.</string>
+    <string name="playground_input_label">Ô nhập thử nghiệm</string>
+    <string name="playground_input_placeholder">Thử gõ: w, ww, Tieengs Vieejt, dduoocj…</string>
+    <string name="playground_clear">Xóa</string>
+    <string name="playground_samples_label">Cụm từ gợi ý kiểm tra Telex:</string>
+    <string name="playground_preview_toggle_show">Xem bàn phím trực quan</string>
+    <string name="playground_preview_toggle_hide">Ẩn bản xem trước</string>
+    <string name="playground_preview_caption">Giữ lâu để di chuyển con trỏ 2D • Vuốt trái Backspace để xóa nhiều chữ</string>
+    <string name="playground_active_ime_banner">HMB Keyboard đang là bàn phím mặc định — chạm ô nhập để mở bàn phím hệ thống.</string>
+    <string name="playground_not_active_banner">Chưa chọn HMB Keyboard làm mặc định. Bạn vẫn có thể thử trực tiếp trên bàn phím xem trước bên dưới.</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Tùy chỉnh bàn phím</string>
+    <string name="settings_section_theme">Giao diện &amp; Bố cục</string>
+    <string name="settings_theme_system">Theo hệ thống</string>
+    <string name="settings_theme_light">Sáng</string>
+    <string name="settings_theme_dark">Tối</string>
+    <string name="settings_key_borders_title">Viền phím</string>
+    <string name="settings_key_borders_desc">Hiển thị khung nổi từng phím theo phong cách Gboard cổ điển</string>
+    <string name="settings_number_row_title">Hàng phím số</string>
+    <string name="settings_number_row_desc">Luôn hiển thị dãy số 1–0 phía trên bàn phím</string>
+    <string name="settings_keyboard_size_title">Kích thước bàn phím</string>
+    <string name="settings_keyboard_size_percent">%1$d%%</string>
+    <string name="settings_size_xs">Rất nhỏ</string>
+    <string name="settings_size_s">Nhỏ</string>
+    <string name="settings_size_m">Bình thường</string>
+    <string name="settings_size_l">Lớn</string>
+    <string name="settings_size_xl">Rất lớn</string>
+    <string name="settings_lang_left_space_title">Nút ngôn ngữ bên trái Space</string>
+    <string name="settings_lang_left_space_desc">Hiển thị biểu tượng chuyển đổi VI/EN ngay bên trái phím Space</string>
+    <string name="settings_apostrophe_right_space_title">Nút dấu nháy đơn (\') bên phải Space</string>
+    <string name="settings_apostrophe_right_space_desc">Hiển thị phím dấu phẩy trên (\') ngay bên phải phím Space</string>
+    <string name="settings_suggestions_title">Gợi ý từ</string>
+    <string name="settings_suggestions_desc">Hiển thị từ gợi ý tiếng Việt và tiếng Anh ở hàng công cụ trên cùng</string>
+
+    <string name="settings_section_typing">Gõ phím &amp; Telex</string>
+    <string name="settings_default_lang_title">Ngôn ngữ mặc định</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_standalone_w_title">Tự động chuyển w → ư</string>
+    <string name="settings_standalone_w_desc">Gõ w đứng một mình thành ư, gõ ww quay lại chữ w</string>
+    <string name="settings_haptic_title">Rung khi nhấn phím</string>
+    <string name="settings_haptic_desc">Phản hồi xúc giác nhẹ khi chạm phím</string>
+    <string name="settings_key_popup_title">Phóng to ký tự khi nhấn</string>
+    <string name="settings_key_popup_desc">Hiện bong bóng xem trước ký tự phía trên phím đang chạm</string>
+    <string name="settings_double_space_title">Chấm câu khi nhấn đúp Space</string>
+    <string name="settings_double_space_desc">Nhấn Space 2 lần để tự thêm dấu chấm và khoảng trắng</string>
+
+    <string name="settings_section_shortcuts">Lối tắt hệ thống</string>
+    <string name="settings_open_ime_list">Quản lý bàn phím hệ thống</string>
+    <string name="settings_switch_ime">Đổi bàn phím hiện tại</string>
+
+    <!-- IME Toolbar, Panels & Voice -->
+    <string name="cd_expand_tools">Mở rộng thanh công cụ</string>
+    <string name="cd_collapse_tools">Thu gọn thanh công cụ</string>
+    <string name="cd_undo">Hoàn tác</string>
+    <string name="cd_redo">Làm lại</string>
+    <string name="cd_clipboard">Bảng nhớ tạm</string>
+    <string name="cd_emoji">Biểu tượng cảm xúc</string>
+    <string name="cd_voice_input">Nhập bằng giọng nói</string>
+    <string name="cd_voice_stop">Dừng nghe</string>
+    <string name="cd_switch_language">Chuyển ngôn ngữ</string>
+    <string name="cd_open_settings">Mở cài đặt bàn phím</string>
+    <string name="cd_hide_keyboard">Ẩn bàn phím</string>
+    <string name="cd_shift">Chữ hoa</string>
+    <string name="cd_backspace">Xóa lùi — vuốt sang trái để xóa nhiều từ</string>
+    <string name="cd_enter">Xuống dòng / Xác nhận</string>
+    <string name="cd_space">Dấu cách — vuốt ngang để đổi ngôn ngữ, giữ lâu để di chuyển con trỏ</string>
+    <string name="cd_suggestion_prefix">Chọn gợi ý từ</string>
+    <string name="cd_apostrophe">Dấu phẩy trên</string>
+    <string name="cd_back_to_keyboard">Quay lại bàn phím</string>
+    <string name="label_lang_vi">VI</string>
+    <string name="label_lang_en">EN</string>
+    <string name="label_space_vi">Tiếng Việt</string>
+    <string name="label_space_en">English</string>
+    <string name="label_clipboard_title">Bảng nhớ tạm</string>
+    <string name="label_clipboard_empty">Chưa có nội dung nào trong bảng nhớ tạm</string>
+    <string name="label_emoji_title">Emoji</string>
+    <string name="label_listening">Đang nghe…</string>
+    <string name="label_cursor_mode">Kéo để di chuyển con trỏ</string>
+    <string name="label_delete_words_format">Xóa %1$d từ</string>
+    <string name="msg_mic_permission_needed">Cần cấp quyền Micro để nhập liệu bằng giọng nói.</string>
+    <string name="msg_voice_unavailable">Thiết bị chưa hỗ trợ nhận diện giọng nói.</string>
+    <string name="msg_voice_error">Không nhận được giọng nói, vui lòng thử lại.</string>
+    <string name="emoji_cat_smileys">Cảm xúc</string>
+    <string name="emoji_cat_gestures">Cử chỉ</string>
+    <string name="emoji_cat_hearts">Biểu tượng</string>
+    <string name="emoji_cat_life">Đời sống</string>
+</resources>
