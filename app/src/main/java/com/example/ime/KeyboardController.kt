@@ -41,6 +41,7 @@ data class KeyboardUiState(
     val composingWord: String = "",
     val suggestions: List<String> = emptyList(),
     val isListening: Boolean = false,
+    val audioLevel: Float = 0f,
     val statusBanner: String? = null,
     val cursorPreview: CursorPreviewState? = null,
 )
@@ -58,6 +59,15 @@ class KeyboardController(
     private var swipeDeleteAnchorEnd: Int? = null
     private var swipeDeleteSnapshotText: String? = null
     private var swipeDeleteLastCharCount: Int = 0
+
+    // Live continuous voice dictation tracking (raw while mic is ON; formatted once mic stops)
+    private var voiceLiveLength: Int = 0
+    private var voiceSessionInsertedLength: Int = 0
+    private var voiceSessionBaseText: String = ""
+    private var voiceSessionRawSegments = mutableListOf<String>()
+    private var voiceCurrentPartialRaw: String = ""
+    private var voiceSessionBaseSnapshot: HistorySnapshot? = null
+    private var voiceSessionWroteAnyText: Boolean = false
 
     val isSwipeDeleting: Boolean
         get() = swipeDeleteAnchorEnd != null
@@ -473,9 +483,152 @@ class KeyboardController(
         _uiState.update {
             it.copy(
                 isListening = listening,
+                audioLevel = if (listening) it.audioLevel else 0f,
                 statusBanner = if (listening) null else it.statusBanner,
             )
         }
+    }
+
+    fun onSetAudioLevel(level: Float) {
+        _uiState.update {
+            it.copy(audioLevel = level.coerceIn(0f, 1f))
+        }
+    }
+
+    fun onStartVoiceSession() {
+        voiceLiveLength = 0
+        voiceSessionInsertedLength = 0
+        voiceSessionBaseText = trackedText
+        voiceSessionRawSegments.clear()
+        voiceCurrentPartialRaw = ""
+        voiceSessionWroteAnyText = false
+        voiceSessionBaseSnapshot = HistorySnapshot(trackedText, telexMeta)
+        telexMeta = TelexMeta()
+        _uiState.update { it.copy(statusBanner = null, composingWord = "") }
+    }
+
+    fun onVoicePartialText(rawSegment: String) {
+        val cleaned = rawSegment.trim()
+        if (cleaned.isEmpty()) return
+        val baseText = if (voiceLiveLength in 1..trackedText.length) {
+            trackedText.dropLast(voiceLiveLength)
+        } else {
+            trackedText
+        }
+        val needsLeadingSpace = baseText.isNotEmpty() && !baseText.last().isWhitespace()
+        val rawInsert = if (needsLeadingSpace) " $cleaned" else cleaned
+        bridge.replaceBeforeCursor(voiceLiveLength, rawInsert)
+        trackedText = baseText + rawInsert
+        voiceSessionInsertedLength = (voiceSessionInsertedLength - voiceLiveLength + rawInsert.length).coerceAtLeast(0)
+        voiceLiveLength = rawInsert.length
+        voiceCurrentPartialRaw = cleaned
+        voiceSessionWroteAnyText = true
+        telexMeta = TelexMeta()
+        _uiState.update {
+            it.copy(
+                composingWord = "",
+                statusBanner = null,
+            )
+        }
+    }
+
+    fun onVoiceSegmentFinal(rawSegment: String) {
+        val cleaned = rawSegment.trim()
+        if (cleaned.isEmpty()) return
+        val baseText = if (voiceLiveLength in 1..trackedText.length) {
+            trackedText.dropLast(voiceLiveLength)
+        } else {
+            trackedText
+        }
+        val needsLeadingSpace = baseText.isNotEmpty() && !baseText.last().isWhitespace()
+        val rawInsert = if (needsLeadingSpace) " $cleaned" else cleaned
+        bridge.replaceBeforeCursor(voiceLiveLength, rawInsert)
+        trackedText = baseText + rawInsert
+        voiceSessionInsertedLength = (voiceSessionInsertedLength - voiceLiveLength + rawInsert.length).coerceAtLeast(0)
+        voiceLiveLength = 0
+        voiceCurrentPartialRaw = ""
+        voiceSessionRawSegments.add(cleaned)
+        voiceSessionWroteAnyText = true
+        telexMeta = TelexMeta()
+        _uiState.update {
+            it.copy(
+                composingWord = "",
+                statusBanner = null,
+            )
+        }
+    }
+
+    fun onFinishVoiceSession() {
+        val segments = voiceSessionRawSegments.toMutableList()
+        if (voiceCurrentPartialRaw.isNotEmpty()) {
+            segments.add(voiceCurrentPartialRaw)
+        }
+
+        if (voiceSessionWroteAnyText && segments.isNotEmpty()) {
+            val lang = _uiState.value.language
+            val baseText = voiceSessionBaseText
+            val formattedBuilder = StringBuilder()
+            var runningPreceding = baseText
+            for (seg in segments) {
+                val formattedSeg = VoiceTextFormatter.format(
+                    raw = seg,
+                    language = lang,
+                    precedingText = runningPreceding,
+                    finalize = true,
+                )
+                if (formattedSeg.isNotEmpty()) {
+                    formattedBuilder.append(formattedSeg)
+                    runningPreceding += formattedSeg
+                }
+            }
+            val finalOutput = formattedBuilder.toString()
+            if (finalOutput.isNotEmpty()) {
+                val before = voiceSessionBaseSnapshot ?: HistorySnapshot(baseText, telexMeta)
+                val deleteCount = voiceSessionInsertedLength.coerceIn(0, trackedText.length)
+                bridge.replaceBeforeCursor(deleteCount, finalOutput)
+                trackedText = trackedText.dropLast(deleteCount) + finalOutput
+                history.recordChange(before, HistorySnapshot(trackedText, TelexMeta()))
+            }
+        }
+
+        voiceLiveLength = 0
+        voiceSessionInsertedLength = 0
+        voiceSessionBaseText = ""
+        voiceSessionRawSegments.clear()
+        voiceCurrentPartialRaw = ""
+        voiceSessionBaseSnapshot = null
+        voiceSessionWroteAnyText = false
+        telexMeta = TelexMeta()
+        val composing = extractTrailingWord(trackedText)
+        _uiState.update {
+            it.copy(
+                isListening = false,
+                audioLevel = 0f,
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+                composingWord = composing,
+                suggestions = computeSuggestions(it.language, trackedText, composing),
+                shiftState = if (it.shiftState == ShiftState.CAPS_LOCK) {
+                    ShiftState.CAPS_LOCK
+                } else if (isStartOfSentence(trackedText)) {
+                    ShiftState.ONCE
+                } else {
+                    ShiftState.OFF
+                },
+            )
+        }
+    }
+
+    fun onInsertFormattedVoiceResult(rawText: String) {
+        val cleaned = rawText.trim()
+        if (cleaned.isEmpty()) return
+        val formatted = VoiceTextFormatter.format(
+            raw = cleaned,
+            language = _uiState.value.language,
+            precedingText = trackedText,
+            finalize = true,
+        )
+        onInsertRawText(formatted, appendSpaceIfWord = false)
     }
 
     fun onSetStatusBanner(message: String?) {

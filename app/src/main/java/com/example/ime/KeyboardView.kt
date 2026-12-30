@@ -1,5 +1,6 @@
 package com.example.ime
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.inputmethod.EditorInfo
 import androidx.compose.animation.animateColorAsState
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,6 +126,7 @@ fun VKeyKeyboardView(
     onRedo: () -> Unit,
     onSuggestionClick: (String) -> Unit = {},
     onVoiceClick: () -> Unit = {},
+    onStopVoice: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onSwitchKeyboard: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -134,6 +137,9 @@ fun VKeyKeyboardView(
     val scope = rememberCoroutineScope()
 
     var rootBounds by remember { mutableStateOf(Rect.Zero) }
+    var keysBoxBounds by remember { mutableStateOf(Rect.Zero) }
+    var spaceBarBounds by remember { mutableStateOf(Rect.Zero) }
+    val letterKeyBounds = remember { mutableStateMapOf<String, Rect>() }
     var activePopup by remember { mutableStateOf<ActiveKeyPopup?>(null) }
     var toolsExpanded by remember { mutableStateOf(false) }
 
@@ -141,6 +147,7 @@ fun VKeyKeyboardView(
     var cursorModeActive by remember { mutableStateOf(false) }
     // Backspace swipe-delete badge state
     var swipeDeleteWords by remember { mutableIntStateOf(0) }
+    val currentPage by rememberUpdatedState(uiState.page)
 
     val triggerHaptic = rememberUpdatedState {
         if (settings.hapticFeedback) {
@@ -152,11 +159,29 @@ fun VKeyKeyboardView(
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
+    val triggerCursorTick = rememberUpdatedState {
+        if (settings.hapticFeedback) {
+            val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                HapticFeedbackConstants.TEXT_HANDLE_MOVE
+            } else {
+                HapticFeedbackConstants.KEYBOARD_TAP
+            }
+            view.performHapticFeedback(constant)
+        }
+    }
 
     val currentOnCursorModeStart by rememberUpdatedState(onCursorModeStart)
     val currentOnMoveCursor by rememberUpdatedState(onMoveCursor)
     val currentOnCursorModeEnd by rememberUpdatedState(onCursorModeEnd)
     val currentOnPreviewDeleteWords by rememberUpdatedState(onPreviewDeleteWords)
+    val currentIsListening by rememberUpdatedState(uiState.isListening)
+    val currentOnStopVoice by rememberUpdatedState(onStopVoice)
+
+    val stopVoiceIfActive: () -> Unit = {
+        if (currentIsListening) {
+            currentOnStopVoice()
+        }
+    }
 
     val scale = settings.keyboardSizeScale.coerceIn(0.82f, 1.25f)
     val numberRowHeight = (38f * scale).dp
@@ -170,9 +195,10 @@ fun VKeyKeyboardView(
             rowGap * 3 + 12.dp
         )
 
-    val cursorStepXPx = with(density) { 14.dp.toPx() }
-    val cursorStepYPx = with(density) { 26.dp.toPx() }
-    val moveSlopPx = with(density) { 12.dp.toPx() }
+    // iOS-like responsive trackpad tuning: short thumb movement, smooth acceleration
+    val cursorStepXPx = with(density) { 6.5.dp.toPx() }
+    val cursorStepYPx = with(density) { 15.dp.toPx() }
+    val moveSlopPx = with(density) { 10.dp.toPx() }
 
     val containerModifier = modifier
         .fillMaxWidth()
@@ -194,7 +220,12 @@ fun VKeyKeyboardView(
                 isExpanded = toolsExpanded,
                 onToggleExpanded = {
                     triggerHaptic.value()
-                    toolsExpanded = !toolsExpanded
+                    if (uiState.activePanel != KeyboardPanel.KEYS) {
+                        onPanelChange(KeyboardPanel.KEYS)
+                        toolsExpanded = false
+                    } else {
+                        toolsExpanded = !toolsExpanded
+                    }
                 },
                 onOpenSettings = {
                     triggerHaptic.value()
@@ -203,10 +234,12 @@ fun VKeyKeyboardView(
                 },
                 onUndo = {
                     triggerHaptic.value()
+                    stopVoiceIfActive()
                     onUndo()
                 },
                 onRedo = {
                     triggerHaptic.value()
+                    stopVoiceIfActive()
                     onRedo()
                 },
                 onOpenClipboard = {
@@ -236,6 +269,7 @@ fun VKeyKeyboardView(
                 },
                 onSuggestionClick = { word ->
                     triggerHaptic.value()
+                    stopVoiceIfActive()
                     onSuggestionClick(word)
                 },
                 onVoiceClick = {
@@ -252,6 +286,7 @@ fun VKeyKeyboardView(
                     panelHeight = estimatedGridHeight,
                     onPasteText = { text ->
                         triggerHaptic.value()
+                        stopVoiceIfActive()
                         onInsertRawText(text)
                         onPanelChange(KeyboardPanel.KEYS)
                     },
@@ -265,10 +300,12 @@ fun VKeyKeyboardView(
                     panelHeight = estimatedGridHeight,
                     onEmojiSelected = { emoji ->
                         triggerHaptic.value()
+                        stopVoiceIfActive()
                         onInsertRawText(emoji)
                     },
                     onBackspace = {
                         triggerHaptic.value()
+                        stopVoiceIfActive()
                         onBackspace()
                     },
                     onBackToKeys = {
@@ -280,24 +317,37 @@ fun VKeyKeyboardView(
                 KeyboardPanel.KEYS -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            keysBoxBounds = coords.boundsInRoot()
+                        }
                         .pointerInput(cursorStepXPx, cursorStepYPx) {
-                            // Monitors pointer in Initial pass so holding >380ms activates 2D trackpad anywhere on keys
+                            // Monitors pointer in Initial pass; ONLY letter keys (on LETTERS page) and Space Bar enter 2D cursor mode
                             awaitEachGesture {
                                 val down = awaitFirstDown(
                                     requireUnconsumed = false,
                                     pass = PointerEventPass.Initial,
                                 )
+                                val downInRoot = keysBoxBounds.topLeft + down.position
+                                val isOnSpace = !spaceBarBounds.isEmpty && spaceBarBounds.contains(downInRoot)
+                                val isOnLetter = currentPage == KeyboardPage.LETTERS &&
+                                    letterKeyBounds.values.any { !it.isEmpty && it.contains(downInRoot) }
+                                if (!isOnSpace && !isOnLetter) {
+                                    return@awaitEachGesture
+                                }
+
                                 var movedBeforeHold = false
                                 var active2D = false
                                 var released = false
                                 var lastX = down.position.x
                                 var lastY = down.position.y
+                                var lastTimeMs = down.uptimeMillis
+                                var lastHapticMs = 0L
                                 var accX = 0f
                                 var accY = 0f
 
                                 val holdJob = scope.launch {
-                                    delay(420L)
-                                    // Don't hijack backspace swipe-delete or active drag
+                                    delay(280L)
+                                    // Don't hijack active drag or backspace swipe-delete
                                     if (!released && !movedBeforeHold && swipeDeleteWords == 0) {
                                         active2D = true
                                         cursorModeActive = true
@@ -316,8 +366,10 @@ fun VKeyKeyboardView(
                                     }
                                     val dx = change.position.x - lastX
                                     val dy = change.position.y - lastY
+                                    val dt = (change.uptimeMillis - lastTimeMs).coerceAtLeast(1L)
                                     lastX = change.position.x
                                     lastY = change.position.y
+                                    lastTimeMs = change.uptimeMillis
 
                                     if (!active2D) {
                                         val distX = abs(change.position.x - down.position.x)
@@ -328,28 +380,44 @@ fun VKeyKeyboardView(
                                         }
                                     } else {
                                         change.consume()
-                                        accX += dx
-                                        accY += dy
+                                        // Smooth iOS-like velocity gain so short glides cover more text
+                                        val speedDpPerMs = abs(dx) / density.density / dt.toFloat()
+                                        val accelX = (1f + (speedDpPerMs * 1.4f)).coerceIn(1f, 2.2f)
+
+                                        // Damp unintended cross-axis jitter during straight drags
+                                        val dampedDx = if (abs(dy) > abs(dx) * 1.8f) dx * 0.25f else dx * accelX
+                                        val dampedDy = if (abs(dx) > abs(dy) * 2.2f) dy * 0.2f else dy
+
+                                        accX += dampedDx
+                                        accY += dampedDy
 
                                         while (accX >= cursorStepXPx) {
                                             accX -= cursorStepXPx
                                             currentOnMoveCursor(CursorDirection.RIGHT)
-                                            triggerHaptic.value()
+                                            if (change.uptimeMillis - lastHapticMs >= 42L) {
+                                                triggerCursorTick.value()
+                                                lastHapticMs = change.uptimeMillis
+                                            }
                                         }
                                         while (accX <= -cursorStepXPx) {
                                             accX += cursorStepXPx
                                             currentOnMoveCursor(CursorDirection.LEFT)
-                                            triggerHaptic.value()
+                                            if (change.uptimeMillis - lastHapticMs >= 42L) {
+                                                triggerCursorTick.value()
+                                                lastHapticMs = change.uptimeMillis
+                                            }
                                         }
                                         while (accY >= cursorStepYPx) {
                                             accY -= cursorStepYPx
                                             currentOnMoveCursor(CursorDirection.DOWN)
-                                            triggerHaptic.value()
+                                            triggerCursorTick.value()
+                                            lastHapticMs = change.uptimeMillis
                                         }
                                         while (accY <= -cursorStepYPx) {
                                             accY += cursorStepYPx
                                             currentOnMoveCursor(CursorDirection.UP)
-                                            triggerHaptic.value()
+                                            triggerCursorTick.value()
+                                            lastHapticMs = change.uptimeMillis
                                         }
                                     }
                                 }
@@ -404,6 +472,7 @@ fun VKeyKeyboardView(
                                         },
                                         onClick = {
                                             triggerHaptic.value()
+                                            stopVoiceIfActive()
                                             onChar(key.output)
                                         },
                                     )
@@ -423,8 +492,12 @@ fun VKeyKeyboardView(
                                 onPopupChanged = {
                                     activePopup = if (cursorModeActive) null else it
                                 },
+                                onLetterBoundsChanged = { keyId, rect ->
+                                    letterKeyBounds[keyId] = rect
+                                },
                                 onChar = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onChar(it)
                                 },
                                 onShift = {
@@ -433,10 +506,12 @@ fun VKeyKeyboardView(
                                 },
                                 onBackspace = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onBackspace()
                                 },
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
+                                        if (count > 0) stopVoiceIfActive()
                                         swipeDeleteWords = count
                                         currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
@@ -446,6 +521,7 @@ fun VKeyKeyboardView(
                                     swipeDeleteWords = 0
                                     if (count > 0) {
                                         triggerHaptic.value()
+                                        stopVoiceIfActive()
                                         onDeleteWords(count)
                                     } else {
                                         currentOnPreviewDeleteWords(0)
@@ -468,6 +544,7 @@ fun VKeyKeyboardView(
                                 },
                                 onChar = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onChar(it)
                                 },
                                 onToggleSubSymbols = {
@@ -476,10 +553,12 @@ fun VKeyKeyboardView(
                                 },
                                 onBackspace = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onBackspace()
                                 },
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
+                                        if (count > 0) stopVoiceIfActive()
                                         swipeDeleteWords = count
                                         currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
@@ -489,6 +568,7 @@ fun VKeyKeyboardView(
                                     swipeDeleteWords = 0
                                     if (count > 0) {
                                         triggerHaptic.value()
+                                        stopVoiceIfActive()
                                         onDeleteWords(count)
                                     } else {
                                         currentOnPreviewDeleteWords(0)
@@ -511,6 +591,7 @@ fun VKeyKeyboardView(
                                 },
                                 onChar = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onChar(it)
                                 },
                                 onToggleSubSymbols = {
@@ -519,10 +600,12 @@ fun VKeyKeyboardView(
                                 },
                                 onBackspace = {
                                     triggerHaptic.value()
+                                    stopVoiceIfActive()
                                     onBackspace()
                                 },
                                 onSwipeDeleteCountChanged = { count ->
                                     if (count != swipeDeleteWords) {
+                                        if (count > 0) stopVoiceIfActive()
                                         swipeDeleteWords = count
                                         currentOnPreviewDeleteWords(count)
                                         if (count > 0) triggerHaptic.value()
@@ -532,6 +615,7 @@ fun VKeyKeyboardView(
                                     swipeDeleteWords = 0
                                     if (count > 0) {
                                         triggerHaptic.value()
+                                        stopVoiceIfActive()
                                         onDeleteWords(count)
                                     } else {
                                         currentOnPreviewDeleteWords(0)
@@ -559,14 +643,17 @@ fun VKeyKeyboardView(
                             },
                             onComma = {
                                 triggerHaptic.value()
+                                stopVoiceIfActive()
                                 onChar(",")
                             },
                             onApostrophe = {
                                 triggerHaptic.value()
+                                stopVoiceIfActive()
                                 onChar("'")
                             },
                             onPeriod = {
                                 triggerHaptic.value()
+                                stopVoiceIfActive()
                                 onChar(".")
                             },
                             onSwipeLanguage = {
@@ -575,11 +662,16 @@ fun VKeyKeyboardView(
                             },
                             onSpace = {
                                 triggerHaptic.value()
+                                stopVoiceIfActive()
                                 onSpace()
                             },
                             onEnter = {
                                 triggerHaptic.value()
+                                stopVoiceIfActive()
                                 onEnter()
+                            },
+                            onSpaceBoundsChanged = { rect ->
+                                spaceBarBounds = rect
                             },
                         )
                     }
@@ -654,6 +746,7 @@ private fun LettersGrid(
     scale: Float,
     suppressActions: Boolean,
     onPopupChanged: (ActiveKeyPopup?) -> Unit,
+    onLetterBoundsChanged: (String, Rect) -> Unit = { _, _ -> },
     onChar: (String) -> Unit,
     onShift: () -> Unit,
     onBackspace: () -> Unit,
@@ -680,6 +773,7 @@ private fun LettersGrid(
                 fontSizeSp = 21f * scale.coerceAtMost(1.1f),
                 suppressClick = suppressActions,
                 modifier = Modifier.weight(1f),
+                onBoundsChanged = { rect -> onLetterBoundsChanged(key.output, rect) },
                 onPressChanged = { pressed, rect ->
                     onPopupChanged(if (pressed) ActiveKeyPopup(label, rect) else null)
                 },
@@ -707,6 +801,7 @@ private fun LettersGrid(
                 fontSizeSp = 21f * scale.coerceAtMost(1.1f),
                 suppressClick = suppressActions,
                 modifier = Modifier.weight(1f),
+                onBoundsChanged = { rect -> onLetterBoundsChanged(key.output, rect) },
                 onPressChanged = { pressed, rect ->
                     onPopupChanged(if (pressed) ActiveKeyPopup(label, rect) else null)
                 },
@@ -743,6 +838,7 @@ private fun LettersGrid(
                 fontSizeSp = 21f * scale.coerceAtMost(1.1f),
                 suppressClick = suppressActions,
                 modifier = Modifier.weight(1f),
+                onBoundsChanged = { rect -> onLetterBoundsChanged(key.output, rect) },
                 onPressChanged = { pressed, rect ->
                     onPopupChanged(if (pressed) ActiveKeyPopup(label, rect) else null)
                 },
@@ -889,6 +985,7 @@ private fun BottomActionRow(
     onSwipeLanguage: () -> Unit,
     onSpace: () -> Unit,
     onEnter: () -> Unit,
+    onSpaceBoundsChanged: (Rect) -> Unit = {},
 ) {
     val kbColors = LocalKeyboardColors.current
     val isSymbols = uiState.page != KeyboardPage.LETTERS
@@ -980,6 +1077,7 @@ private fun BottomActionRow(
             height = height,
             suppressActions = suppressActions,
             modifier = Modifier.weight(spaceWeight),
+            onBoundsChanged = onSpaceBoundsChanged,
             onSpace = onSpace,
             onSwipeLanguage = onSwipeLanguage,
         )
@@ -1046,6 +1144,7 @@ private fun SwipeableSpaceKey(
     height: Dp,
     suppressActions: Boolean,
     modifier: Modifier = Modifier,
+    onBoundsChanged: (Rect) -> Unit = {},
     onSpace: () -> Unit,
     onSwipeLanguage: () -> Unit,
 ) {
@@ -1104,6 +1203,9 @@ private fun SwipeableSpaceKey(
     Box(
         modifier = modifier
             .height(height)
+            .onGloballyPositioned { coords ->
+                onBoundsChanged(coords.boundsInRoot())
+            }
             .let {
                 if (showBorder) {
                     it.shadow(
@@ -1344,6 +1446,7 @@ private fun CharacterKey(
     suppressClick: Boolean,
     modifier: Modifier = Modifier,
     fontSizeSp: Float = 21f,
+    onBoundsChanged: (Rect) -> Unit = {},
     onPressChanged: (Boolean, Rect) -> Unit,
     onClick: () -> Unit,
 ) {
@@ -1368,7 +1471,9 @@ private fun CharacterKey(
         modifier = modifier
             .height(height)
             .onGloballyPositioned { coords ->
-                keyRect = coords.boundsInRoot()
+                val bounds = coords.boundsInRoot()
+                keyRect = bounds
+                onBoundsChanged(bounds)
             }
             .let {
                 if (showBorder) {

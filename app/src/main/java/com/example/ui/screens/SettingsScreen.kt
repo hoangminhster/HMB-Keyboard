@@ -95,6 +95,7 @@ fun SettingsScreen(
                                                 index = index,
                                                 count = themeOptions.size,
                                             ),
+                                            icon = {},
                                             modifier = Modifier.testTag("theme_${mode.name.lowercase()}"),
                                         ) {
                                             Text(

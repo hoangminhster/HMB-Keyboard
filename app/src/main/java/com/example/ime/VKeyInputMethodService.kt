@@ -6,8 +6,10 @@ import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
@@ -72,6 +74,8 @@ class VKeyInputMethodService :
     private val bottomSystemInsetPx = MutableStateFlow(0)
     private var currentImeAction: Int = EditorInfo.IME_ACTION_NONE
     private var isInternalEdit: Boolean = false
+    private var lastCursorAnchorInfo: CursorAnchorInfo? = null
+    private var inCursorTrackpadMode: Boolean = false
 
     private val inputBridge = object : TextOutputBridge {
         override fun getTextBeforeCursor(maxChars: Int): String {
@@ -179,68 +183,91 @@ class VKeyInputMethodService :
         override fun moveCursor(direction: CursorDirection): CursorPreviewState? {
             val ic = currentInputConnection ?: return null
             val extracted = ic.getExtractedText(ExtractedTextRequest().apply { flags = 0 }, 0)
-            if (extracted?.text != null) {
-                val fullText = extracted.text.toString()
-                if (fullText.isEmpty()) {
-                    return KeyboardController.buildCursorPreview("", 0, direction)
-                }
-                val currentPos = extracted.selectionEnd.coerceIn(0, fullText.length)
-                val nextPos = KeyboardController.compute2DCursorOffset(fullText, currentPos, direction)
-                if (nextPos != currentPos) {
-                    isInternalEdit = true
-                    try {
-                        ic.setSelection(nextPos, nextPos)
-                    } finally {
-                        isInternalEdit = false
-                    }
-                }
-                return KeyboardController.buildCursorPreview(fullText, nextPos, direction)
-            }
-
-            // Safe bounded fallback if host app does not expose ExtractedText:
-            // ONLY allow movement when characters/lines actually exist in that direction so focus NEVER escapes the field.
-            val before = ic.getTextBeforeCursor(200, 0)?.toString().orEmpty()
-            val after = ic.getTextAfterCursor(200, 0)?.toString().orEmpty()
-            val canMove = when (direction) {
-                CursorDirection.LEFT -> before.isNotEmpty()
-                CursorDirection.RIGHT -> after.isNotEmpty()
-                CursorDirection.UP -> before.contains('\n')
-                CursorDirection.DOWN -> after.contains('\n')
-            }
-            if (!canMove) {
-                return KeyboardController.buildCursorPreview(before + after, before.length, direction)
-            }
-
-            val combined = before + after
-            val nextPos = KeyboardController.compute2DCursorOffset(combined, before.length, direction)
-            val keyCode = when (direction) {
-                CursorDirection.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
-                CursorDirection.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
-                CursorDirection.UP -> null
-                CursorDirection.DOWN -> null
-            }
-            if (keyCode != null) {
-                isInternalEdit = true
-                try {
-                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-                } finally {
-                    isInternalEdit = false
-                }
+            val fullText = extracted?.text?.toString()
+            val before = fullText?.let { it.substring(0, extracted.selectionEnd.coerceIn(0, it.length)) }
+                ?: ic.getTextBeforeCursor(250, 0)?.toString().orEmpty()
+            val after = fullText?.let { it.substring(extracted.selectionEnd.coerceIn(0, it.length)) }
+                ?: ic.getTextAfterCursor(250, 0)?.toString().orEmpty()
+            val combined = fullText ?: (before + after)
+            val currentPos = if (fullText != null) {
+                extracted.selectionEnd.coerceIn(0, fullText.length)
             } else {
-                val delta = nextPos - before.length
-                val stepKey = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-                isInternalEdit = true
-                try {
-                    repeat(kotlin.math.abs(delta).coerceAtMost(80)) {
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, stepKey))
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, stepKey))
+                before.length
+            }
+
+            if (combined.isEmpty()) {
+                return KeyboardController.buildCursorPreview("", 0, direction)
+            }
+
+            return when (direction) {
+                CursorDirection.LEFT -> {
+                    if (currentPos > 0) {
+                        val nextPos = currentPos - 1
+                        isInternalEdit = true
+                        try {
+                            if (fullText != null) {
+                                ic.setSelection(nextPos, nextPos)
+                            } else {
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
+                            }
+                        } finally {
+                            isInternalEdit = false
+                        }
+                        KeyboardController.buildCursorPreview(combined, nextPos, direction)
+                    } else {
+                        KeyboardController.buildCursorPreview(combined, 0, direction)
                     }
-                } finally {
-                    isInternalEdit = false
+                }
+                CursorDirection.RIGHT -> {
+                    if (currentPos < combined.length) {
+                        val nextPos = currentPos + 1
+                        isInternalEdit = true
+                        try {
+                            if (fullText != null) {
+                                ic.setSelection(nextPos, nextPos)
+                            } else {
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+                            }
+                        } finally {
+                            isInternalEdit = false
+                        }
+                        KeyboardController.buildCursorPreview(combined, nextPos, direction)
+                    } else {
+                        KeyboardController.buildCursorPreview(combined, combined.length, direction)
+                    }
+                }
+                CursorDirection.UP -> {
+                    if (canMoveVertically(CursorDirection.UP, combined, currentPos, before, after)) {
+                        isInternalEdit = true
+                        try {
+                            // Uses the host app's native visual Layout so wrapped rows move 1 line at a time like iOS
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP))
+                        } finally {
+                            isInternalEdit = false
+                        }
+                    }
+                    val updatedPos = ic.getExtractedText(ExtractedTextRequest().apply { flags = 0 }, 0)
+                        ?.selectionEnd?.coerceIn(0, combined.length) ?: currentPos
+                    KeyboardController.buildCursorPreview(combined, updatedPos, direction)
+                }
+                CursorDirection.DOWN -> {
+                    if (canMoveVertically(CursorDirection.DOWN, combined, currentPos, before, after)) {
+                        isInternalEdit = true
+                        try {
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+                        } finally {
+                            isInternalEdit = false
+                        }
+                    }
+                    val updatedPos = ic.getExtractedText(ExtractedTextRequest().apply { flags = 0 }, 0)
+                        ?.selectionEnd?.coerceIn(0, combined.length) ?: currentPos
+                    KeyboardController.buildCursorPreview(combined, updatedPos, direction)
                 }
             }
-            return KeyboardController.buildCursorPreview(combined, nextPos, direction)
         }
 
         override fun getSelectionEnd(): Int? {
@@ -275,8 +302,11 @@ class VKeyInputMethodService :
         voiceHelper = VoiceInputHelper(
             context = this,
             onStateChanged = controller::onSetListening,
-            onPartialText = { partial -> controller.onSetStatusBanner(partial) },
-            onResultText = { spoken -> controller.onInsertRawText(spoken, appendSpaceIfWord = true) },
+            onAudioLevel = controller::onSetAudioLevel,
+            onSessionStarted = controller::onStartVoiceSession,
+            onPartialText = controller::onVoicePartialText,
+            onResultText = controller::onVoiceSegmentFinal,
+            onSessionEnded = controller::onFinishVoiceSession,
             onErrorMessage = { error ->
                 when (error) {
                     VoiceInputHelper.VoiceError.PERMISSION_DENIED -> {
@@ -307,7 +337,7 @@ class VKeyInputMethodService :
 
         serviceScope.launch {
             VoiceResultBus.results.collect { spoken ->
-                controller.onInsertRawText(spoken, appendSpaceIfWord = true)
+                controller.onInsertFormattedVoiceResult(spoken)
             }
         }
         serviceScope.launch {
@@ -369,9 +399,19 @@ class VKeyInputMethodService :
                         onBackspace = controller::onBackspace,
                         onPreviewDeleteWords = controller::onPreviewDeleteWords,
                         onDeleteWords = controller::onDeleteWords,
-                        onCursorModeStart = controller::onCursorModeStart,
+                        onCursorModeStart = {
+                            inCursorTrackpadMode = true
+                            currentInputConnection?.requestCursorUpdates(
+                                InputConnection.CURSOR_UPDATE_IMMEDIATE or InputConnection.CURSOR_UPDATE_MONITOR,
+                            )
+                            controller.onCursorModeStart()
+                        },
                         onMoveCursor = controller::onMoveCursor,
-                        onCursorModeEnd = controller::onCursorModeEnd,
+                        onCursorModeEnd = {
+                            inCursorTrackpadMode = false
+                            currentInputConnection?.requestCursorUpdates(0)
+                            controller.onCursorModeEnd()
+                        },
                         onSpace = controller::onSpace,
                         onEnter = controller::onEnter,
                         onShift = controller::onShift,
@@ -382,6 +422,7 @@ class VKeyInputMethodService :
                         onRedo = { controller.onRedo() },
                         onSuggestionClick = controller::onAcceptSuggestion,
                         onVoiceClick = { voiceHelper.toggleListening(controller.uiState.value.language) },
+                        onStopVoice = { voiceHelper.stopListening() },
                         onOpenSettings = ::openSettingsScreen,
                         onSwitchKeyboard = { ImeStatusHelper.showInputMethodPicker(this@VKeyInputMethodService) },
                     )
@@ -453,6 +494,11 @@ class VKeyInputMethodService :
         controller.syncWithEditorStart(preferences.current.defaultLanguage)
     }
 
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        lastCursorAnchorInfo = cursorAnchorInfo
+    }
+
     override fun onUpdateSelection(
         oldSelStart: Int,
         oldSelEnd: Int,
@@ -462,10 +508,54 @@ class VKeyInputMethodService :
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (!isInternalEdit && !controller.isSwipeDeleting) {
+        if (!isInternalEdit && !controller.isSwipeDeleting && !inCursorTrackpadMode) {
             val before = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
             controller.syncTrackedTextFromExternal(before)
         }
+    }
+
+    private fun canMoveVertically(
+        direction: CursorDirection,
+        fullText: String,
+        currentPos: Int,
+        before: String,
+        after: String,
+    ): Boolean {
+        if (direction == CursorDirection.UP && before.contains('\n')) return true
+        if (direction == CursorDirection.DOWN && after.contains('\n')) return true
+
+        val info = lastCursorAnchorInfo ?: return false
+        val markerTop = info.insertionMarkerTop
+        val markerBottom = info.insertionMarkerBottom
+        val lineHeight = (markerBottom - markerTop).coerceAtLeast(1f)
+        if (!markerTop.isFinite() || !markerBottom.isFinite()) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val lines = info.visibleLineBounds
+            if (lines.isNotEmpty()) {
+                val firstTop = lines.minOf { it.top }
+                val lastBottom = lines.maxOf { it.bottom }
+                return if (direction == CursorDirection.UP) {
+                    markerTop - firstTop >= lineHeight * 0.4f
+                } else {
+                    lastBottom - markerBottom >= lineHeight * 0.4f
+                }
+            }
+        }
+
+        if (direction == CursorDirection.UP) {
+            val firstBounds = info.getCharacterBounds(0)
+            if (firstBounds != null) {
+                return markerTop - firstBounds.top >= lineHeight * 0.4f
+            }
+        } else {
+            val lastIdx = (fullText.length - 1).coerceAtLeast(0)
+            val lastBounds = info.getCharacterBounds(lastIdx)
+            if (lastBounds != null && currentPos < fullText.length) {
+                return lastBounds.bottom - markerBottom >= lineHeight * 0.4f
+            }
+        }
+        return false
     }
 
     override fun onWindowShown() {

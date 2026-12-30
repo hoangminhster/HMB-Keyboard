@@ -8,6 +8,7 @@ import com.example.ime.ShiftState
 import com.example.ime.TelexEngine
 import com.example.ime.TextOutputBridge
 import com.example.ime.ThemeMode
+import com.example.ime.VoiceTextFormatter
 import com.example.ime.WordSuggestionEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -364,6 +365,83 @@ class TelexEngineTest {
         assertEquals("Xin chào ", buffer)
         assertEquals(buffer.length, selStart)
         assertFalse(controller.isSwipeDeleting)
+    }
+
+    @Test
+    fun voiceTextFormatter_addsCapitalizationAndPunctuation() {
+        val viStatement = VoiceTextFormatter.format(
+            raw = "hôm nay trời đẹp nhưng tôi phải đi làm",
+            language = KeyboardLanguage.VIETNAMESE,
+            precedingText = "",
+            finalize = true,
+        )
+        assertEquals("Hôm nay trời đẹp, nhưng tôi phải đi làm.", viStatement)
+
+        val viQuestion = VoiceTextFormatter.format(
+            raw = "bạn ăn cơm chưa",
+            language = KeyboardLanguage.VIETNAMESE,
+            precedingText = "Xin chào.",
+            finalize = true,
+        )
+        assertEquals(" Bạn ăn cơm chưa?", viQuestion)
+
+        val viSpokenPunct = VoiceTextFormatter.format(
+            raw = "xin chào phẩy hôm nay thế nào chấm hỏi rất vui được gặp bạn chấm",
+            language = KeyboardLanguage.VIETNAMESE,
+            precedingText = "",
+            finalize = true,
+        )
+        assertEquals("Xin chào, hôm nay thế nào? Rất vui được gặp bạn.", viSpokenPunct)
+
+        val enStatement = VoiceTextFormatter.format(
+            raw = "hello i think it is great but we need more time",
+            language = KeyboardLanguage.ENGLISH,
+            precedingText = "",
+            finalize = true,
+        )
+        assertEquals("Hello, I think it is great, but we need more time.", enStatement)
+    }
+
+    @Test
+    fun controller_continuousVoiceDictation_streamsIntoBuffer() {
+        var buffer = ""
+        val bridge = object : TextOutputBridge {
+            override fun getTextBeforeCursor(maxChars: Int): String = buffer
+            override fun replaceBeforeCursor(deleteCount: Int, newText: String) {
+                buffer = buffer.dropLast(deleteCount) + newText
+            }
+            override fun commitText(text: String) { buffer += text }
+            override fun deleteBackward() { if (buffer.isNotEmpty()) buffer = buffer.dropLast(1) }
+            override fun performEnter() { buffer += "\n" }
+            override fun replaceEntireSessionText(previousText: String, targetText: String) {
+                buffer = targetText
+            }
+        }
+        val controller = KeyboardController(
+            bridge = bridge,
+            settingsProvider = { KeyboardSettings(defaultLanguage = KeyboardLanguage.VIETNAMESE) },
+        )
+        controller.syncWithEditorStart(KeyboardLanguage.VIETNAMESE)
+
+        controller.onStartVoiceSession()
+        controller.onVoicePartialText("hôm nay trời")
+        assertEquals("hôm nay trời", buffer)
+        controller.onVoicePartialText("hôm nay trời rất đẹp")
+        assertEquals("hôm nay trời rất đẹp", buffer)
+        controller.onVoiceSegmentFinal("hôm nay trời rất đẹp")
+        assertEquals("hôm nay trời rất đẹp", buffer)
+
+        // Second continuous sentence remains raw while mic is still ON
+        controller.onVoicePartialText("bạn khỏe không")
+        assertEquals("hôm nay trời rất đẹp bạn khỏe không", buffer)
+        controller.onVoiceSegmentFinal("bạn khỏe không")
+        assertEquals("hôm nay trời rất đẹp bạn khỏe không", buffer)
+
+        // Punctuation & capitalization are applied only after mic stops
+        controller.onFinishVoiceSession()
+        assertFalse(controller.uiState.value.isListening)
+        assertEquals(0f, controller.uiState.value.audioLevel, 0.001f)
+        assertEquals("Hôm nay trời rất đẹp. Bạn khỏe không?", buffer)
     }
 }
 

@@ -32,16 +32,21 @@
 
     <!-- Playground Screen -->
     <string name="playground_title">Khu vực gõ thử</string>
-    <string name="playground_subtitle">Chạm vào ô bên dưới để thử HMB Keyboard thật hoặc dùng bản xem trước tương tác.</string>
+    <string name="playground_subtitle">Chạm vào ô bên dưới để thử trực tiếp bàn phím HMB Keyboard (không mở bàn phím khác).</string>
     <string name="playground_input_label">Ô nhập thử nghiệm</string>
     <string name="playground_input_placeholder">Thử gõ: w, ww, Tieengs Vieejt, dduoocj…</string>
     <string name="playground_clear">Xóa</string>
-    <string name="playground_samples_label">Cụm từ gợi ý kiểm tra Telex:</string>
-    <string name="playground_preview_toggle_show">Xem bàn phím trực quan</string>
-    <string name="playground_preview_toggle_hide">Ẩn bản xem trước</string>
-    <string name="playground_preview_caption">Giữ lâu để di chuyển con trỏ 2D • Vuốt trái Backspace để tô chọn và xóa nhiều chữ</string>
-    <string name="playground_active_ime_banner">HMB Keyboard đang là bàn phím mặc định — chạm ô nhập để mở bàn phím hệ thống.</string>
-    <string name="playground_not_active_banner">Chưa chọn HMB Keyboard làm mặc định. Bạn vẫn có thể thử trực tiếp trên bàn phím xem trước bên dưới.</string>
+    <string name="playground_preview_toggle_show">Hiện bàn phím</string>
+    <string name="playground_preview_toggle_hide">Ẩn bàn phím</string>
+    <string name="playground_tips_title">Mẹo thao tác nhanh</string>
+    <string name="playground_tip_cursor_title">Di chuyển con trỏ 2D</string>
+    <string name="playground_tip_cursor_desc">Giữ lâu phím chữ hoặc Space rồi kéo</string>
+    <string name="playground_tip_backspace_title">Xóa nhiều từ</string>
+    <string name="playground_tip_backspace_desc">Vuốt trái từ phím Backspace để tô chọn</string>
+    <string name="playground_tip_space_title">Đổi nhanh VI ↔ EN</string>
+    <string name="playground_tip_space_desc">Vuốt ngang trên phím Space Bar</string>
+    <string name="playground_active_ime_banner">HMB Keyboard đã sẵn sàng và đang được chọn làm bàn phím mặc định.</string>
+    <string name="playground_not_active_banner">Chưa đặt HMB Keyboard làm mặc định — bạn vẫn có thể thử đầy đủ ngay bên dưới.</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Tùy chỉnh bàn phím</string>
